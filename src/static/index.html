@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PostMortemOS — LangGraph + Gemini + Hindsight Incident Commander</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --surface: #121928;
+      --surface-2: #182236;
+      --border: #26344f;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .pill.ok { border-color: rgba(34,197,94,0.45); color: #86efac; background: rgba(34,197,94,0.1); }
+    .pill.warn { border-color: rgba(245,158,11,0.45); color: #fde68a; background: rgba(245,158,11,0.1); }
+    .pill.bad { border-color: rgba(239,68,68,0.45); color: #fca5a5; background: rgba(239,68,68,0.1); }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .panel-title {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      transition: 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.primary {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    button.danger {
+      background: rgba(239,68,68,0.15);
+      border-color: rgba(239,68,68,0.45);
+      color: #fecaca;
+    }
+    button:disabled { opacity: 0.55; cursor: wait; }
+
+    .stage-btn.active {
+      background: rgba(167,139,250,0.18);
+      border-color: var(--purple);
+      color: #ede9fe;
+    }
+
+    textarea, input, select {
+      width: 100%;
+      background: #090e18;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    textarea {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      min-height: 112px;
+      resize: vertical;
+    }
+    .input-controls {
+      display: grid;
+      grid-template-columns: 180px 180px 1fr auto;
+      gap: 10px;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 920px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .input-controls { grid-template-columns: 1fr; }
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+    .card-header h2 { margin: 0; font-size: 1.05rem; }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      text-transform: uppercase;
+    }
+    .risk-critical, .risk-high { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .risk-medium { background: rgba(245,158,11,0.18); color: #fde68a; border: 1px solid rgba(245,158,11,0.4); }
+    .risk-low { background: rgba(34,197,94,0.18); color: #86efac; border: 1px solid rgba(34,197,94,0.4); }
+
+    .section-label {
+      font-size: 0.76rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 12px 0 4px;
+      font-weight: 700;
+    }
+    ul.clean {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      font-size: 0.88rem;
+    }
+    ul.clean li { margin-bottom: 6px; }
+    .blocked-box {
+      background: rgba(239,68,68,0.09);
+      border: 1px solid rgba(239,68,68,0.35);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #fecaca;
+    }
+    .approved-box {
+      background: rgba(34,197,94,0.08);
+      border: 1px solid rgba(34,197,94,0.35);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #bbf7d0;
+    }
+    .hitl-banner {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(56,189,248,0.1);
+      border: 1px solid rgba(56,189,248,0.35);
+      color: #bae6fd;
+      font-size: 0.84rem;
+    }
+    .hit-item {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 0.84rem;
+    }
+    .hit-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .override-grid {
+      display: grid;
+      grid-template-columns: 160px 1fr 1fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+    @media (max-width: 920px) {
+      .override-grid { grid-template-columns: 1fr; }
+    }
+    .muted { color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>PostMortemOS — Self-Learning Incident Commander</h1>
+        <p>LangGraph StateGraph + Gemini LLM + Hindsight Dual-Bank Memory + Band AI Human-in-the-Loop</p>
+      </div>
+      <div class="status-row" id="status-row">
+        <span class="pill">Checking stack...</span>
+      </div>
+    </header>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>1. Learning Curve Replay (Interaction 1 -> 5 -> 20)</span>
+        <span id="seed-status" class="muted">Select a memory stage to seed historical post-mortems</span>
+      </div>
+      <div class="toolbar">
+        <button class="stage-btn" data-stage="1" onclick="seedStage(1)">Stage 1: Cold Start (1 log)</button>
+        <button class="stage-btn" data-stage="5" onclick="seedStage(5)">Stage 5: Service Overrides (5 memories)</button>
+        <button class="stage-btn active" data-stage="20" onclick="seedStage(20)">Stage 20: Org-Wide Wisdom (20 memories)</button>
+        <span style="flex:1"></span>
+        <span class="muted">1-Click Demo Scenarios:</span>
+        <div id="preset-buttons" class="toolbar"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>2. Incident Log or Pre-Deploy PR Diff</span>
+        <span class="muted">Runs both Stateless Gemini and Memory-Powered LangGraph side by side</span>
+      </div>
+      <textarea id="raw-input" placeholder="Paste error log, stack trace, or PR diff..."></textarea>
+      <div class="input-controls">
+        <select id="mode-select">
+          <option value="incident">Mode: Incident Triage</option>
+          <option value="predeploy">Mode: Pre-Deploy PR Risk</option>
+        </select>
+        <input id="service-input" type="text" placeholder="Service (auto-inferred)" />
+        <label class="muted" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="auto-retain" type="checkbox" style="width:auto;" />
+          Auto-retain this analysis into Hindsight after turn
+        </label>
+        <button id="analyze-btn" class="primary" onclick="runAnalysis()">Run Side-by-Side Analysis</button>
+      </div>
+    </div>
+
+    <div class="grid-2" id="comparison-grid">
+      <div class="panel" id="stateless-card">
+        <div class="card-header">
+          <h2>Stateless Gemini (Memory OFF)</h2>
+          <span class="badge risk-medium" id="stateless-badge">WAITING</span>
+        </div>
+        <div id="stateless-body" class="muted">Run an analysis to see how a stateless LLM responds without past incident history.</div>
+      </div>
+
+      <div class="panel" id="memory-card">
+        <div class="card-header">
+          <h2>PostMortemOS (LangGraph + Hindsight)</h2>
+          <span class="badge risk-low" id="memory-badge">WAITING</span>
+        </div>
+        <div id="memory-body" class="muted">Run an analysis to see Hindsight recall, reflect, negative-constraint blocking, and HITL gating.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>3. Teach It Once — SRE Rejection / Override (Closed-Loop Retain)</span>
+        <span id="override-status" class="muted">Reject a bad fix once and re-run to watch Hindsight block it</span>
+      </div>
+      <div class="override-grid">
+        <div>
+          <div class="section-label">Service</div>
+          <input id="override-service" value="checkout-api" />
+        </div>
+        <div>
+          <div class="section-label">Action to Block (Failed Fix)</div>
+          <input id="override-bad" value="kubectl rollout restart deployment/checkout-api" />
+        </div>
+        <div>
+          <div class="section-label">Verified Replacement Fix</div>
+          <input id="override-fix" value="Revert PRISMA_POOL_MAX to 15 and check pgbouncer SHOW POOLS before touching pods" />
+        </div>
+        <button class="danger" onclick="submitOverride()">Retain SRE Override</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>4. Hindsight Glass-Box Trace (Dual-Bank Retain / Recall / Reflect)</span>
+        <span id="trace-meta" class="muted">No trace captured yet</span>
+      </div>
+      <div id="trace-body" class="muted">Memory trace will appear here after an analysis run.</div>
+    </div>
+  </div>
+
+  <script>
+    let presets = [];
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadHealthAndPresets() {
+      const [hRes, pRes] = await Promise.all([fetch("/api/health"), fetch("/api/presets")]);
+      const health = await hRes.json();
+      const presetData = await pRes.json();
+      presets = presetData.presets || [];
+
+      const row = document.getElementById("status-row");
+      const geminiPill = health.gemini_configured
+        ? `<span class="pill ok">Gemini: ${esc(health.gemini_model)} (LIVE)</span>`
+        : `<span class="pill warn">Gemini: Preview Mode (set GEMINI_API_KEY)</span>`;
+      const memClass = health.hindsight_mode === "hindsight_live" ? "ok" : (health.hindsight_mode === "offline_mirror" ? "warn" : "bad");
+      const memLabel = health.hindsight_mode === "hindsight_live"
+        ? "Hindsight: LIVE"
+        : (health.hindsight_mode === "offline_mirror" ? "Hindsight: Offline Mirror" : "Hindsight: Unconfigured");
+      const bandPill = health.band_configured
+        ? `<span class="pill ok">Band AI: Configured</span>`
+        : `<span class="pill warn">Band AI: Add BAND_AGENT_ID to connect room</span>`;
+      row.innerHTML = geminiPill + `<span class="pill ${memClass}">${memLabel}</span>` + bandPill;
+
+      const btnWrap = document.getElementById("preset-buttons");
+      btnWrap.innerHTML = presets.map(p =>
+        `<button onclick="applyPreset('${esc(p.id)}')">${esc(p.title)}</button>`
+      ).join("");
+
+      if (presets.length > 0) {
+        applyPreset(presets[0].id);
+      }
+      await seedStage(20);
+    }
+
+    function applyPreset(id) {
+      const p = presets.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById("raw-input").value = p.payload;
+      document.getElementById("mode-select").value = p.mode;
+      document.getElementById("service-input").value = p.service;
+      document.getElementById("override-service").value = p.service;
+    }
+
+    async function seedStage(stage) {
+      document.querySelectorAll(".stage-btn").forEach(btn => {
+        btn.classList.toggle("active", Number(btn.dataset.stage) === stage);
+      });
+      const statusEl = document.getElementById("seed-status");
+      statusEl.textContent = `Seeding Stage ${stage}...`;
+      const res = await fetch("/api/seed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, clear_mirror: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = `Seed error: ${data.detail || "Unknown"}`;
+        return;
+      }
+      statusEl.textContent = `Active Stage ${data.stage}: ${data.seeded_records} memories loaded (${data.backend_mode})`;
+    }
+
+    function renderDiagnosis(diag, hitlReason) {
+      const blockedHtml = (diag.blocked_actions && diag.blocked_actions.length)
+        ? `<div class="blocked-box"><strong>BLOCKED BY HINDSIGHT MEMORY (Do NOT Run):</strong><ul class="clean">${diag.blocked_actions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>`
+        : "";
+      const recHtml = (diag.recommended_actions && diag.recommended_actions.length)
+        ? `<div class="approved-box"><strong>Recommended Actions:</strong><ul class="clean">${diag.recommended_actions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>`
+        : "";
+      const hitlHtml = hitlReason
+        ? `<div class="hitl-banner"><strong>HITL / Band AI Gate:</strong> ${esc(hitlReason)}</div>`
+        : "";
+      const fallbackHtml = diag.used_fallback_recovery
+        ? `<div class="hitl-banner"><strong>Resilience Notice:</strong> Structured tool recovery engaged safely.</div>`
+        : "";
+
+      return `
+        <div class="section-label">Summary (${esc(diag.llm_provider)})</div>
+        <div>${esc(diag.summary)}</div>
+        <div class="section-label">Root Cause</div>
+        <div>${esc(diag.root_cause)}</div>
+        <div class="section-label">Memory Influence</div>
+        <div class="muted">${esc(diag.memory_influence)}</div>
+        ${blockedHtml}
+        ${recHtml}
+        ${hitlHtml}
+        ${fallbackHtml}
+      `;
+    }
+
+    async function runAnalysis() {
+      const btn = document.getElementById("analyze-btn");
+      btn.disabled = true;
+      btn.textContent = "Running LangGraph + Hindsight...";
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            raw_input: document.getElementById("raw-input").value,
+            mode: document.getElementById("mode-select").value,
+            service: document.getElementById("service-input").value || null,
+            compare_stateless: true,
+            auto_retain: document.getElementById("auto-retain").checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.detail || "Analysis failed");
+          return;
+        }
+
+        const st = data.stateless;
+        const wm = data.with_memory;
+        const stDiag = st.diagnosis;
+        const wmDiag = wm.diagnosis;
+
+        const stBadge = document.getElementById("stateless-badge");
+        stBadge.textContent = `${stDiag.risk_level.toUpperCase()} • CONF ${Math.round(stDiag.confidence * 100)}%`;
+        stBadge.className = `badge risk-${stDiag.risk_level}`;
+        document.getElementById("stateless-body").innerHTML = renderDiagnosis(stDiag, null);
+
+        const wmBadge = document.getElementById("memory-badge");
+        wmBadge.textContent = `${wmDiag.risk_level.toUpperCase()} • CONF ${Math.round(wmDiag.confidence * 100)}%`;
+        wmBadge.className = `badge risk-${wmDiag.risk_level}`;
+        document.getElementById("memory-body").innerHTML = renderDiagnosis(wmDiag, wm.hitl_reason);
+
+        const trace = wm.memory_trace;
+        document.getElementById("trace-meta").textContent =
+          `Mode: ${trace.backend_mode} | Banks: ${(trace.banks_queried || []).join(", ")} | Latency: ${trace.latency_ms} ms`;
+
+        const hitsHtml = (trace.recall_hits && trace.recall_hits.length)
+          ? trace.recall_hits.map(h => `
+              <div class="hit-item">
+                <div class="hit-meta">
+                  <span>bank=${esc(h.bank_id)}</span>
+                  <span>type=${esc(h.memory_type)}</span>
+                  ${h.score !== null ? `<span>score=${esc(h.score)}</span>` : ""}
+                  ${h.timestamp ? `<span>ts=${esc(h.timestamp)}</span>` : ""}
+                  <span>tags=[${esc((h.tags || []).join(", "))}]</span>
+                </div>
+                <div>${esc(h.text)}</div>
+              </div>
+            `).join("")
+          : `<div class="muted">No prior memories matched (cold start). Seed Stage 5 or 20, or teach an override above.</div>`;
+
+        document.getElementById("trace-body").innerHTML = `
+          ${trace.warning ? `<div class="blocked-box">${esc(trace.warning)}</div>` : ""}
+          <div class="section-label">Hindsight Reflect — Service Bank</div>
+          <div class="hit-item">${esc(trace.reflect_service_summary || "No reflection synthesis yet.")}</div>
+          <div class="section-label">Hindsight Reflect — Org Playbook Bank</div>
+          <div class="hit-item">${esc(trace.reflect_org_summary || "No org-level synthesis yet.")}</div>
+          <div class="section-label">Hindsight Recall Hits (${(trace.recall_hits || []).length})</div>
+          ${hitsHtml}
+        `;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Side-by-Side Analysis";
+      }
+    }
+
+    async function submitOverride() {
+      const statusEl = document.getElementById("override-status");
+      statusEl.textContent = "Retaining SRE override into Hindsight...";
+      const res = await fetch("/api/override", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service: document.getElementById("override-service").value,
+          bad_action: document.getElementById("override-bad").value,
+          correct_fix: document.getElementById("override-fix").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = `Error: ${data.detail || "Failed to retain override"}`;
+        return;
+      }
+      statusEl.textContent = `Retained override for ${data.service} (${data.backend_mode}). Click "Run Side-by-Side Analysis" to verify!`;
+    }
+
+    loadHealthAndPresets();
+  </script>
+</body>
+</html>

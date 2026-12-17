@@ -1,0 +1,4 @@
+# Copy to agent_config.yaml or set BAND_AGENT_ID / BAND_API_KEY in .env
+postmortemos_agent:
+  agent_id: "<YOUR_BAND_AGENT_ID>"
+  api_key: "<YOUR_BAND_API_KEY>"

@@ -1,0 +1,34 @@
+# Python & Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets & Local Config
+.env
+.env.local
+agent_config.yaml
+*.key
+*.pem
+
+# Local State / Databases / Logs
+*.db
+*.sqlite
+*.sqlite3
+logs/
+.hindsight_local/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local prompt guides & content drafts (keep out of public submission repo)
+Hackathon Content Guide.pdf
+HackwithHyderabad 4.0 Problem Statament.pdf
+docs/
