@@ -4,22 +4,54 @@ PostMortemOS is an AI incident triage and pre-deploy risk agent built with **Lan
 
 ---
 
-## Architecture
+## Architecture, Agent Security & System Design
 
 ```mermaid
-flowchart LR
-    Input["Alert Log or PR Diff"] --> Ingest["LangGraph: ingest_event"]
-    Ingest --> Recall["LangGraph: recall_service_and_org"]
-    Recall --> SvcBank[("Hindsight Service Bank\npostmortemos-svc-{service}")]
-    Recall --> OrgBank[("Hindsight Org Playbooks\npostmortemos-org-playbooks")]
-    Recall --> Reflect["LangGraph: reflect_on_risk"]
-    Reflect --> SvcBank
-    Reflect --> OrgBank
-    Reflect --> Gemini["LangGraph: gemini_diagnose\n(Structured Output + JSON Recovery + Fallback)"]
-    Gemini --> HITL["LangGraph: hitl_gate\n(Band AI Desktop Approval)"]
-    HITL --> Retain["LangGraph: retain_decision"]
-    Retain --> SvcBank
+flowchart TB
+    subgraph Boundary["1. Untrusted Input & Security Boundary (src/security.py)"]
+        Raw["Alert Log / Stack Trace / PR Diff"] --> Guard["security_guard\n• Redact Secrets/URIs/Keys\n• Quarantine Prompt Injections\n• Cap Payload (12k chars)"]
+    end
+
+    subgraph Orchestration["2. LangGraph Multi-Agent Orchestration (src/graph.py)"]
+        Guard --> Recall["recall_service_and_org\n(Parallel Async Retrieval)"]
+        Recall --> Reflect["reflect_on_risk\n(Negative-Constraint Synthesis)"]
+        Reflect --> Router{"route_specialist\n(Conditional Edge)"}
+        Router -- "mode=incident" --> IncidentAgent["incident_triage_specialist\n(Gemini + 3-Tier Recovery)"]
+        Router -- "mode=predeploy" --> PreDeployAgent["predeploy_auditor_specialist\n(Gemini + Capacity Math)"]
+        IncidentAgent --> PolicyGate["policy_and_hitl_gate\n• Block DROP/FLUSHALL/ns delete\n• Enforce Negative Constraints\n• Trigger Band HITL on High Risk"]
+        PreDeployAgent --> PolicyGate
+        PolicyGate --> Retain["retain_decision\n(Sanitized Writeback Only)"]
+    end
+
+    subgraph Memory["3. Dual-Bank Hindsight Memory (src/memory.py)"]
+        SvcBank[("Service Bank\npostmortemos-svc-{service}")]
+        OrgBank[("Org Playbook Bank\npostmortemos-org-playbooks")]
+        Recall <--> SvcBank
+        Recall <--> OrgBank
+        Reflect <--> SvcBank
+        Reflect <--> OrgBank
+        Retain --> SvcBank
+    end
+
+    subgraph Collab["4. Human-in-the-Loop & Observability"]
+        PolicyGate --> Band["Band AI Desktop Room\n(band-sdk LangGraphAdapter)"]
+        Band -- "SRE Override / Rejection" --> Retain
+        Orchestration --> UI["FastAPI Side-by-Side UI\n(Stateless vs Memory + Glass-Box Trace)"]
+    end
 ```
+
+### Key Agent Security Controls
+- **Zero-Secret Leakage Before LLM & Memory**: `sanitize_untrusted_input()` scrubs Postgres/Redis/Mongo URIs, Bearer tokens, Google (`AIza...`) & AWS (`AKIA...`) keys, and inline secret key-values into `[REDACTED_SECRET]` *before* any Gemini call or Hindsight `retain`.
+- **Indirect Prompt-Injection Defense**: Malicious directives hidden in logs or PR comments (`ignore previous instructions`, `bypass approval`, `system prompt`) are quarantined into `[QUARANTINED_INJECTION_DIRECTIVE]` and automatically escalate the run to human approval.
+- **Deterministic Action Policy Guardrail**: `verify_action_policy()` intercepts destructive commands (`DROP TABLE`, `FLUSHALL`, `rm -rf /`, `kubectl delete namespace`) and actions conflicting with Hindsight negative constraints, stripping them from `recommended_actions` and placing them in `blocked_actions`.
+- **Service-Scoped Memory Isolation**: Each microservice reads/writes its own isolated Hindsight `bank_id`, preventing cross-service memory poisoning; cross-cutting rules live in a dedicated org playbook bank.
+- **Token-DoS Bounding**: Inputs are clamped to `MAX_INPUT_CHARS` (`12,000`) at ingress before entering the graph.
+
+### Key System Design & Orchestration Patterns
+- **Supervisor + Conditional Specialist Routing**: A single LangGraph `StateGraph` separates deterministic security/memory stages from mode-routed specialist reasoning (`incident_triage_specialist` vs `predeploy_auditor_specialist`).
+- **3-Tier LLM Fault Tolerance**: Native Gemini `with_structured_output(IncidentDiagnosis)` → strict JSON extraction retry on schema/tool-call errors → deterministic Hindsight-grounded fallback so outages never crash triage.
+- **Parallel Dual-Bank Fan-Out**: `recall_dual_bank` and `reflect_dual_bank` execute concurrent `asyncio.gather` calls across service and org memory banks to keep retrieval latency low.
+- **A/B Stateless Baseline Evaluation**: Runs a parallel memory-free baseline alongside the orchestrated graph so every recommendation change is auditable.
 
 ### Stack
 - **Orchestration**: `langgraph` (`StateGraph` + `MemorySaver` checkpointer)
@@ -99,8 +131,9 @@ Inside any Band room, `@mention` your agent to run `triage_incident`, `check_pre
 
 ## Project Structure
 - `src/config.py` — Typed environment settings
+- `src/security.py` — Untrusted input sanitizer (secret/PII redaction, prompt-injection quarantine) and deterministic action policy guardrail
 - `src/memory.py` — Dual-bank Hindsight client + `hindsight-langgraph` integration + transparent trace capture
-- `src/graph.py` — LangGraph `StateGraph` + Gemini resilient structured output / fallback recovery
+- `src/graph.py` — Multi-agent LangGraph `StateGraph` (security boundary, specialist routing, Gemini resilient structured output, policy/HITL gate)
 - `src/seed.py` — 20 realistic incident post-mortems & 3 demo presets (`Stage 1 -> 5 -> 20`)
 - `src/band_runner.py` — `band-sdk[langgraph]` adapter for Band AI Desktop rooms
 - `src/app.py` & `src/static/index.html` — FastAPI backend & side-by-side comparison UI

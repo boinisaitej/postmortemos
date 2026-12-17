@@ -428,7 +428,7 @@
         : "";
 
       return `
-        <div class="section-label">Summary (${esc(diag.llm_provider)})</div>
+        <div class="section-label">Specialist & Model (${esc(diag.specialist_agent)} • ${esc(diag.llm_provider)})</div>
         <div>${esc(diag.summary)}</div>
         <div class="section-label">Root Cause</div>
         <div>${esc(diag.root_cause)}</div>
@@ -497,8 +497,19 @@
             `).join("")
           : `<div class="muted">No prior memories matched (cold start). Seed Stage 5 or 20, or teach an override above.</div>`;
 
+        const sec = wm.security_report || {};
+        const secParts = [];
+        if ((sec.redacted_secrets || []).length) secParts.push(`Redacted secrets: ${sec.redacted_secrets.join(", ")}`);
+        if ((sec.injection_flags || []).length) secParts.push(`Quarantined injections: ${sec.injection_flags.join(", ")}`);
+        if ((sec.policy_rules_triggered || []).length) secParts.push(`Policy blocks: ${sec.policy_rules_triggered.join(", ")}`);
+        const secSummary = secParts.length ? secParts.join(" | ") : "Clean — 0 secret leaks, 0 prompt injections, 0 policy violations";
+
         document.getElementById("trace-body").innerHTML = `
           ${trace.warning ? `<div class="blocked-box">${esc(trace.warning)}</div>` : ""}
+          <div class="hit-item">
+            <div class="hit-meta"><span>SECURITY BOUNDARY & POLICY AUDIT</span></div>
+            <div>${esc(secSummary)}</div>
+          </div>
           <div class="section-label">Hindsight Reflect — Service Bank</div>
           <div class="hit-item">${esc(trace.reflect_service_summary || "No reflection synthesis yet.")}</div>
           <div class="section-label">Hindsight Reflect — Org Playbook Bank</div>
